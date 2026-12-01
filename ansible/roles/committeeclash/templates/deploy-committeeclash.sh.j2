@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+
+set -efuo pipefail
+
+PROJECT_DIR="{{ committeeclash_home_dir }}"
+cd "$PROJECT_DIR"
+
+echo "Pulling latest images..."
+docker pull ghcr.io/svsticky/committeeclash-frontend:{{ 'dev' if 'staging' in group_names else 'latest' }}
+docker pull ghcr.io/svsticky/committeeclash-backend:{{ 'dev' if 'staging' in group_names else 'latest' }}
+
+set -a
+source .env
+set +a
+
+echo "Starting containers..."
+docker compose up -d
+
+echo "Waiting for committeeclash-backend to start serving..."
+READY="false"
+for _ in $(seq 1 30); do
+  if timeout 2 bash -c "cat < /dev/null > /dev/tcp/127.0.0.1/{{ committeeclash_backend_port }}" 2>/dev/null; then
+    READY="true"
+    break
+  fi
+  if [[ "$(docker inspect -f '{{ '{{' }}.State.Running{{ '}}' }}' committeeclash-backend)" != "true" ]]; then
+    break
+  fi
+  sleep 2
+done
+
+if [[ "$READY" != "true" ]]; then
+  EXIT_CODE="$(docker inspect -f '{{ '{{' }}.State.ExitCode{{ '}}' }}' committeeclash-backend)"
+  echo "ERROR: committeeclash-backend did not start serving in time (container exit code: $EXIT_CODE)." >&2
+  exit 1
+fi
+
+docker image prune -f
+
+echo "Deployment finished! Check logs with: docker logs -f committeeclash-backend"

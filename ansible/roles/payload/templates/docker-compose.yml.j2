@@ -13,6 +13,9 @@ services:
       DATABASE_URL: postgresql://payload:{{ secret_payload.postgres_password }}@localhost/sticky-content?host=/run/postgresql
       PAYLOAD_SECRET: {{ secret_payload.secret }}
       SERVER_URL: https://content.{{ canonical_hostname }}
+      GH_REF: {% if 'staging' in group_names %}development{% else %}main{% endif %}
+      
+      GH_PAT: {{ secret_payload.gh_pat }}
 
 volumes:
   payload-media:

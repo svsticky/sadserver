@@ -83,6 +83,7 @@ secret_radio:
   gala_date: "{{ vault_secret_radio.gala_date }}"
   gala_qr_url: "{{ vault_secret_radio.gala_qr_url }}"
   snowheight_url: "{{ vault_secret_radio.snowheight_url }}"
+  aas_pre_shared_key: "{{ vault_secret_radio.aas_pre_shared_key }}"
 
 secret_intro_bot:
   alfas_app_id: "{{ vault_secret_intro_bot.alfas_app_id }}"
@@ -219,3 +220,4 @@ secret_listmonk:
 secret_payload:
   postgres_password: "{{ vault_secret_payload.postgres_password }}"
   secret: "{{ vault_secret_payload.secret }}"
+  gh_pat: "{{ vault_secret_payload.gh_pat }}"

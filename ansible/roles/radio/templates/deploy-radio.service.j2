@@ -1,0 +1,8 @@
+[Unit]
+Description=Deploy radio
+
+[Service]
+Type=oneshot
+User=radio
+Group=radio
+ExecStart=/usr/local/bin/deploy-radio.sh

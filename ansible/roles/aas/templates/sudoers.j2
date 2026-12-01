@@ -4,4 +4,5 @@ aas ALL=(root) NOPASSWD: /usr/bin/systemd-run --no-block --property After=deploy
                          /usr/bin/systemd-run --no-block --property After=deploy-intro-website.service -- systemctl start deploy-intro-website.service, \
                          /usr/bin/systemd-run --no-block --property After=deploy-tavern.service -- systemctl start deploy-tavern.service, \
                          /usr/bin/systemd-run --no-block --property After=deploy-main-website.service -- systemctl start deploy-main-website.service, \
-                         /usr/bin/systemd-run --no-block --property After=deploy-committeeclash.service -- systemctl start deploy-committeeclash.service
+                         /usr/bin/systemd-run --no-block --property After=deploy-committeeclash.service -- systemctl start deploy-committeeclash.service, \
+                         /usr/bin/systemd-run --no-block --property After=deploy-radio.service -- systemctl start deploy-radio.service

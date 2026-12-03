@@ -1,0 +1,7 @@
+#!/bin/bash
+# {{ ansible_managed }}
+
+docker image pull ghcr.io/svsticky/studytrip:latest
+docker container stop studytrip || true
+docker container rm studytrip || true
+docker run -d -p {{ studytrip_port }}:3000 --name studytrip ghcr.io/svsticky/studytrip

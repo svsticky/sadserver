@@ -224,3 +224,6 @@ secret_payload:
   postgres_password: "{{ vault_secret_payload.postgres_password }}"
   secret: "{{ vault_secret_payload.secret }}"
   gh_pat: "{{ vault_secret_payload.gh_pat }}"
+
+secret_studytrip:
+  aas_pre_shared_key: "{{ vault_secret_studytrip.aas_pre_shared_key }}"

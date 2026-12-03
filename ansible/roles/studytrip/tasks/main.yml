@@ -30,17 +30,21 @@
     state: "link"
   notify: "reload nginx"
 
-- name: "set up studytrip"
-  become_user: "studytrip"
-  become: true
-  block:
-  - name: "Start docker container"
-    community.docker.docker_container:
-      name: "studytrip"
-      image: "ghcr.io/svsticky/studytrip:latest"
-      published_ports:
-        - "{{ studytrip_port }}:3000"
-      restart: true
-      restart_policy: "unless-stopped"
-      pull: always
-    notify: "prune docker"
+- name: "copy deploy script"
+  ansible.builtin.template:
+    src: "deploy-studytrip.sh.j2"
+    dest: "/usr/local/bin/deploy-studytrip.sh"
+    mode: "0755"
+
+- name: "copy systemd service for deploying studytrip"
+  ansible.builtin.template:
+    src: "deploy-studytrip.service.j2"
+    dest: "/etc/systemd/system/deploy-studytrip.service"
+  notify:
+    - "systemctl daemon-reload"
+
+- name: "run deploy"
+  ansible.builtin.systemd:
+    name: "deploy-studytrip.service"
+    state: "started"
+  ignore_errors: true

@@ -1,0 +1,9 @@
+[Unit]
+OnFailure=failure-notificator@%n.service
+Description=Deploy studytrip
+
+[Service]
+Type=oneshot
+User=studytrip
+Group=studytrip
+ExecStart=/usr/local/bin/deploy-studytrip.sh

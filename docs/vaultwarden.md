@@ -21,6 +21,11 @@ In the Sticky Keycloak realm:
   - **Standard flow**: `ON`, **PKCE Code Challenge Method**: `S256`
   - **Valid Redirect URI**: `https://vault.<domain>/identity/connect/oidc-signin`
   - **Token claims**: include `email` and `email_verified` (`true`)
+  - **Client scopes**: ensure `offline_access` is assigned (Optional or Default) and users have the `offline_access` realm role (Keycloak default), matching `SSO_SCOPES="email profile offline_access"`
+  - **Advanced → Advanced settings**:
+    - **Use Refresh Tokens**: `ON`
+    - **Access Token Lifespan**: at least **`15 minutes`** (must exceed `5 minutes`, otherwise Bitwarden's 5-minute preemptive refresh threshold triggers an immediate refresh loop after SSO login)
+    - *(Optional)* Configure **Client Session Idle / Max** (or realm-level **Offline Session Idle / Max**) to bound Vaultwarden session lifetime
 
 ### 2. Add `secret_vaultwarden` in Bitwarden
 
@@ -56,9 +61,10 @@ cd ansible
 
 ### 5. Bootstrap the Organization (One-Time)
 
-1. Temporarily set `vaultwarden_config.org_creation_users` in `ansible/roles/vaultwarden/vars/main.yml` to a Board member's email and deploy with `--tags vaultwarden`.
-2. Invite the Board member(s) via `https://vault.<domain>/admin`, have them sign in via Keycloak SSO, and create **`Study Association Sticky`** (giving the Board the `Owner` role).
-3. Set `org_creation_users` back to `"none"` and re-deploy with `--tags vaultwarden`.
+1. Temporarily set `vaultwarden_config.org_creation_users` in `ansible/roles/vaultwarden/vars/main.yml` to the break-glass Owner account's email and deploy with `--tags vaultwarden`.
+2. Invite the break-glass Owner account and the Tavern provisioning bot account via `https://vault.<domain>/admin`. Have both sign in via Keycloak SSO to set their Master Passwords; generate the bot's personal API key in **Account Settings → Security → Keys** (then lock down interactive Keycloak login for the bot if desired).
+3. As the break-glass Owner, create **`Study Association Sticky`**, invite and confirm the provisioning bot as a second **`Owner`**, and store the break-glass Owner credentials offline alongside `vaultwarden-backup.key` and `admin_token`.
+4. Set `org_creation_users` back to `"none"` and re-deploy with `--tags vaultwarden`.
 
 ## Operations
 
@@ -98,21 +104,35 @@ You will be prompted for confirmation (`restore-vaultwarden`), S3 bucket (`stick
 
 ## Tavern Integration
 
-Vaultwarden runs with `ORG_GROUPS_ENABLED=true` and `ORG_EVENTS_ENABLED=true` (365-day retention). Because upstream Vaultwarden does not implement SCIM—and Bitwarden's zero-knowledge model requires an existing org admin to wrap the org key for each new member—synchronization with Tavern uses a reconciliation worker:
+Vaultwarden runs with `ORG_GROUPS_ENABLED=true` and `ORG_EVENTS_ENABLED=true` (365-day retention). Because upstream Vaultwarden does not implement SCIM—and Bitwarden's zero-knowledge model requires an existing org admin to wrap the org key for each new member—synchronization with Tavern uses a reconciliation worker.
+
+**Organization Role Model:**
+
+| Account / Group | Vaultwarden Role | Purpose |
+| --- | --- | --- |
+| Break-glass Owner *(unmanaged)* | **`Owner`** | Offline recovery & incident response (explicitly excluded from Tavern reconciliation so the bot is never the sole `Owner` and can be revoked from the UI if compromised) |
+| Tavern provisioning bot | **`Owner`** | Required by Vaultwarden to grant/remove **`Admin`** privileges during Board handovers, and prevents Board `Admin`s from accidentally modifying or removing the bot |
+| Current Board (`is_board`) | **`Admin`** | Full day-to-day management of collections, groups, policies, audit logs, and regular users without Org-deletion or `Owner`-management rights |
+| Committees / Workgroups | **`User`** | Scoped via Groups to their respective Collections |
+
+> [!IMPORTANT]
+> Because `bw confirm` requires `bw unlock`, the provisioning bot holds both its API key and Master Password—granting cryptographic access to the org key as well as `Owner` control. Isolate the sync worker host/credentials from public-facing web workers, keep the break-glass `Owner` credentials offline, and monitor org audit events (`ORG_EVENTS_ENABLED=true`).
+
+**Tavern Mapping:**
 
 | Tavern Property | Vaultwarden Mapping |
 | --- | --- |
 | `vaultwarden_enabled` | Provisions the group in Vaultwarden |
 | Group name / slug | Matching **Group** + **Collection** (e.g. `Workgroup: ITCrowd`, `Committee: TuCo`) |
 | Access level (`readOnly`, `hidePasswords`, `manage`) | Collection permission assigned to the Group |
-| `is_board` | Org **`Owner`** role + Board collections (all other groups get **`User`** scoped to their collection) |
+| `is_board` | Org **`Admin`** role + Board collections (all other groups get **`User`** scoped to their collection) |
 | Active term dates | Controls member invite, retention, and removal |
 
 **Onboarding (Invite -> Accept -> Confirm):**
 
 1. **Invite**: The sync worker invites new eligible members to the org with their target Group(s) and Role.
 2. **Accept**: The member opens the invite email, signs in with Keycloak SSO, and sets a Master Password (generating their RSA keypair).
-3. **Confirm**: A provisioning bot (Org `Admin`/`Owner`, authenticated via `bw login --apikey` + `bw unlock`, which remains permitted under `SSO_ONLY=true`) confirms `Accepted` active members so collections appear without manual admin clicks:
+3. **Confirm**: The provisioning bot (Org **`Owner`**, authenticated via `bw login --apikey` + `bw unlock`, which remains permitted under `SSO_ONLY=true`) confirms `Accepted` active members so collections appear without manual admin clicks:
    ```bash
    bw confirm org-member <USER_UUID> --organizationid <ORG_UUID>
    ```
@@ -120,5 +140,5 @@ Vaultwarden runs with `ORG_GROUPS_ENABLED=true` and `ORG_EVENTS_ENABLED=true` (3
 **Annual handover:**
 
 - **Committees**: Outgoing members are removed from the Committee Group, and from the Organization if they belong to no other active Vaultwarden-enabled group.
-- **Board**: Incoming Board members are promoted to Org **`Owner`** before outgoing members are demoted, ensuring an active Owner always exists.
+- **Board**: The `Owner` bot promotes incoming Board members to Org **`Admin`** and demotes/removes outgoing Board members (without tripping Vaultwarden's last-owner guard, since the bot and break-glass account remain `Owner`).
 - **Password rotation**: Revoking access prevents future reads but does not invalidate passwords departing members already viewed; rotate high-impact shared credentials during handovers (1-year audit history is kept via `ORG_EVENTS_ENABLED=true`).

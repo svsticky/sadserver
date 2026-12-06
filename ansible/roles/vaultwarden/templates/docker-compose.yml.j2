@@ -5,7 +5,7 @@ services:
     image: "{{ vaultwarden_config.image }}:{{ vaultwarden_config.version }}"
     container_name: "vaultwarden"
     restart: "unless-stopped"
-    user: "{{ vaultwarden_user.uid }}:{{ vaultwarden_user.group }}"
+    user: "{{ vaultwarden_user.uid | default(0) }}:{{ vaultwarden_user.group | default(0) }}"
     read_only: true
     security_opt:
       - "no-new-privileges:true"

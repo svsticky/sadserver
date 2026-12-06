@@ -67,12 +67,16 @@
   notify:
     - "systemctl daemon-reload"
 
+# The units may have only just been created, so reload systemd here instead of
+# waiting for the handler. Skipped in check mode, where new units don't exist yet.
 - name: "start and enable backup timers in production"
-  ansible.builtin.service:
+  when: not ansible_check_mode
+  ansible.builtin.systemd:
     name: "{{ item }}"
     enabled: "{% if 'staging' in group_names %}false{% else %}true{% endif %}"
     state:
       "{% if 'staging' in group_names %}stopped{% else %}started{% endif %}"
+    daemon_reload: true
   loop:
     - "backup-admins.timer"
     - "backup-contentful.timer"

@@ -11,6 +11,7 @@
   register: "vaultwarden_user"
 
 - name: "create isolated vaultwarden directories"
+  when: not ansible_check_mode or (vaultwarden_user.uid is defined)
   ansible.builtin.file:
     path: "{{ item.path }}"
     owner: "{{ item.owner }}"
@@ -32,6 +33,7 @@
       mode: "0750"
 
 - name: "ensure vaultwarden log file exists for fail2ban"
+  when: not ansible_check_mode or (vaultwarden_user.uid is defined)
   ansible.builtin.copy:
     content: ""
     dest: "{{ vaultwarden_config.log_file }}"
@@ -56,6 +58,7 @@
         name: "{{ vaultwarden_config.database_name }}"
         owner: "{{ vaultwarden_config.database_user }}"
         state: "present"
+      ignore_errors: "{{ ansible_check_mode }}"
 
     - name: "configure scram-sha-256 socket authentication for vaultwarden"
       community.postgresql.postgresql_pg_hba:
@@ -72,6 +75,7 @@
   ansible.builtin.meta: "flush_handlers"
 
 - name: "copy vaultwarden environment file"
+  when: not ansible_check_mode or (vaultwarden_user.uid is defined)
   ansible.builtin.template:
     src: "vaultwarden.env.j2"
     dest: "{{ vaultwarden_config.home }}/vaultwarden.env"
@@ -81,6 +85,7 @@
   no_log: true
 
 - name: "copy vaultwarden docker compose file"
+  when: not ansible_check_mode or (vaultwarden_user.uid is defined)
   ansible.builtin.template:
     src: "docker-compose.yml.j2"
     dest: "{{ vaultwarden_config.home }}/docker-compose.yml"
@@ -89,6 +94,7 @@
     mode: "0640"
 
 - name: "deploy vaultwarden via docker compose"
+  when: not ansible_check_mode
   ansible.builtin.include_tasks: "../docker/tasks/compose-up.yml"
   vars:
     project_source: "{{ vaultwarden_config.home }}"
@@ -108,4 +114,5 @@
     src: "/etc/nginx/sites-available/vault.{{ canonical_hostname }}.conf"
     path: "/etc/nginx/sites-enabled/vault.{{ canonical_hostname }}.conf"
     state: "link"
+    force: "{{ ansible_check_mode }}"
   notify: "reload nginx"

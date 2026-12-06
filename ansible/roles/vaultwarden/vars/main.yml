@@ -14,7 +14,7 @@ vaultwarden_config:
   invitation_org_name: "Study Association Sticky"
   sso_authority: "https://keycloak.{{ canonical_hostname }}/realms/{{ secret_tavern.keycloak_realm }}"
   sso_scopes: "email profile"
-  sso_only: false
+  sso_only: true
   sso_signups_allowed: false
   smtp_host: "smtp.eu.mailgun.org"
   smtp_port: 587

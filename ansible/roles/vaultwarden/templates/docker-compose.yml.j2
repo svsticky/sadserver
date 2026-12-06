@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+
+services:
+  vaultwarden:
+    image: "{{ vaultwarden_config.image }}:{{ vaultwarden_config.version }}"
+    container_name: "vaultwarden"
+    restart: "unless-stopped"
+    user: "{{ vaultwarden_user.uid }}:{{ vaultwarden_user.group }}"
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    mem_limit: "512m"
+    pids_limit: 128
+    tmpfs:
+      - "/tmp:rw,noexec,nosuid,size=64m"
+    env_file:
+      - "vaultwarden.env"
+    ports:
+      - "127.0.0.1:{{ vaultwarden_config.port }}:{{ vaultwarden_config.container_port }}"
+    volumes:
+      - "{{ vaultwarden_config.data_dir }}:/data"
+      - "{{ vaultwarden_config.log_dir }}:/logs"
+      - "/run/postgresql:/run/postgresql:ro"
+    healthcheck:
+      test: ["CMD", "/healthcheck.sh"]
+      interval: "30s"
+      timeout: "5s"
+      retries: 3
+      start_period: "15s"

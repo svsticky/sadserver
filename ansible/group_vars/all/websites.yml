@@ -311,3 +311,10 @@ websites:
     state: "present"
     custom_config: true
     alternative_names: []
+
+  - name: "vault.{{ canonical_hostname }}"
+    user: "vaultwarden"
+    state: "present"
+    custom_config: true
+    alternative_names: []
+

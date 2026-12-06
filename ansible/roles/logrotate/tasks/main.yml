@@ -5,3 +5,10 @@
     dest: "/etc/logrotate.d/docker-containers"
     owner: "root"
     mode: "0644"
+
+- name: "copy vaultwarden logrotate config"
+  ansible.builtin.template:
+    src: "vaultwarden.conf.j2"
+    dest: "/etc/logrotate.d/vaultwarden"
+    owner: "root"
+    mode: "0644"

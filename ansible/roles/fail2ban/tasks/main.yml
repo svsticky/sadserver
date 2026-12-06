@@ -27,6 +27,8 @@
     - "jail.local"
     - "filter.d/koala.conf"
     - "filter.d/koala404.conf"
+    - "filter.d/vaultwarden.conf"
+    - "filter.d/vaultwarden-admin.conf"
   notify: "restart fail2ban"
 
 - name: "start and enable fail2ban"

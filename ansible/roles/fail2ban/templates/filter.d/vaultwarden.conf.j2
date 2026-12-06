@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+
+[INCLUDES]
+before = common.conf
+
+[Definition]
+failregex = ^.*Username or password is incorrect\. Try again\. IP: <HOST>\. Username:.*$
+            ^.*Invalid (TOTP|Yubikey|Duo|Email|WebAuthn|Recovery).*IP: <HOST>.*$
+ignoreregex =

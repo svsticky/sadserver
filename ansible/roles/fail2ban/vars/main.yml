@@ -24,3 +24,17 @@ fail2ban_config:
       logpath: "/var/www/koala.{{ canonical_hostname }}/log/access.log"
       findtime: 60
       maxretry: 5
+    - name: "vaultwarden"
+      port: "http,https"
+      filter: "vaultwarden"
+      logpath: "/var/log/vaultwarden/vaultwarden.log"
+      findtime: 600
+      bantime: 3600
+      maxretry: 5
+    - name: "vaultwarden-admin"
+      port: "http,https"
+      filter: "vaultwarden-admin"
+      logpath: "/var/log/vaultwarden/vaultwarden.log"
+      findtime: 600
+      bantime: 86400
+      maxretry: 3

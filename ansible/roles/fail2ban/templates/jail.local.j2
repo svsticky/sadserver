@@ -29,6 +29,9 @@ maxretry = {{ service.maxretry }}
 {% if service.findtime is defined %}
 findtime = {{ service.findtime }}
 {% endif %}
+{% if service.bantime is defined %}
+bantime = {{ service.bantime }}
+{% endif %}
 {% if service.protocol is defined %}
 protocol = {{ service.protocol }}
 {% endif %}

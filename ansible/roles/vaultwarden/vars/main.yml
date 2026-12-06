@@ -1,0 +1,22 @@
+---
+vaultwarden_config:
+  version: "1.37.5"
+  image: "ghcr.io/dani-garcia/vaultwarden"
+  home: "/var/lib/vaultwarden"
+  data_dir: "/var/lib/vaultwarden/data"
+  log_dir: "/var/log/vaultwarden"
+  log_file: "/var/log/vaultwarden/vaultwarden.log"
+  port: 8012
+  container_port: 8080
+  database_name: "vaultwarden"
+  database_user: "vaultwarden"
+  org_creation_users: "none"
+  invitation_org_name: "Study Association Sticky"
+  sso_authority: "https://keycloak.{{ canonical_hostname }}/realms/{{ secret_tavern.keycloak_realm }}"
+  sso_scopes: "email profile"
+  sso_only: false
+  sso_signups_allowed: false
+  smtp_host: "smtp.eu.mailgun.org"
+  smtp_port: 587
+  smtp_from: "vault@{{ canonical_hostname }}"
+  smtp_from_name: "Sticky Vault"

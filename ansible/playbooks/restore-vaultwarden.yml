@@ -1,0 +1,252 @@
+---
+# Dedicated Vaultwarden disaster-recovery & restore-drill playbook.
+#
+# Decryption happens locally on the operator's workstation so the offline `age`
+# private key NEVER leaves the operator's machine or touches the server.
+#
+# Usage:
+#   ./deploy.py --host=(staging|production) --playbook playbooks/restore-vaultwarden.yml
+
+- name: "restore encrypted vaultwarden backup"
+  hosts: "all"
+  remote_user: "ansible"
+  become: true
+  become_user: "root"
+  become_method: "ansible.builtin.sudo"
+  force_handlers: true
+
+  vars_prompt:
+    - name: "confirm"
+      default: "ABORT"
+      private: false
+      prompt: |-
+        This playbook will STOP Vaultwarden and OVERWRITE its PostgreSQL
+        database and /var/lib/vaultwarden/data with the selected S3 backup.
+        Enter "restore-vaultwarden" to continue (any other value aborts)
+
+    - name: "source_bucket"
+      default: "sticky-automatic-backups"
+      private: false
+      prompt: "S3 bucket to restore from (e.g. sticky-automatic-backups or staging-sticky-automatic-backups)"
+
+    - name: "backup_filename"
+      default: "latest"
+      private: false
+      prompt: "Backup filename in s3://<bucket>/vaultwarden/ (or 'latest')"
+
+    - name: "age_identity_path"
+      private: false
+      prompt: "Local path on YOUR machine to the age private key file"
+
+  tasks:
+    - name: "verify confirmation and age key path"
+      ansible.builtin.assert:
+        that:
+          - "confirm == 'restore-vaultwarden'"
+          - "age_identity_path | length > 0"
+
+    - name: "verify age is installed locally on operator machine"
+      ansible.builtin.command: "which age"
+      delegate_to: "localhost"
+      become: false
+      changed_when: false
+
+    - name: "create temporary working directories"
+      block:
+        - name: "create remote temp directory"
+          ansible.builtin.tempfile:
+            prefix: "vaultwarden-restore."
+            state: "directory"
+          register: "remote_tmp_dir"
+
+        - name: "restrict remote temp directory permissions"
+          ansible.builtin.file:
+            path: "{{ remote_tmp_dir.path }}"
+            owner: "root"
+            group: "postgres"
+            mode: "0750"
+            state: "directory"
+
+        - name: "create local temp directory"
+          ansible.builtin.tempfile:
+            prefix: "vaultwarden-restore-local."
+            state: "directory"
+          delegate_to: "localhost"
+          become: false
+          register: "local_tmp_dir"
+
+        - name: "restrict local temp directory permissions"
+          ansible.builtin.file:
+            path: "{{ local_tmp_dir.path }}"
+            mode: "0700"
+            state: "directory"
+          delegate_to: "localhost"
+          become: false
+
+        - name: "resolve latest vaultwarden backup filename from S3"
+          ansible.builtin.shell:
+            cmd: >-
+              set -o pipefail &&
+              aws s3 ls "s3://{{ source_bucket }}/vaultwarden/"
+              | awk '{print $NF}'
+              | grep '\.tar\.gz\.age$'
+              | sort -r
+              | head -n 1
+            executable: "/bin/bash"
+          register: "latest_backup"
+          changed_when: false
+          when: "backup_filename == 'latest'"
+
+        - name: "set selected backup filename"
+          ansible.builtin.set_fact:
+            selected_backup: "{{ latest_backup.stdout if backup_filename == 'latest' else backup_filename }}"
+
+        - name: "assert backup filename was resolved"
+          ansible.builtin.assert:
+            that:
+              - "selected_backup | length > 0"
+            fail_msg: "No Vaultwarden backup archive found in s3://{{ source_bucket }}/vaultwarden/"
+
+        - name: "download encrypted backup archive from S3 to remote temp dir"
+          ansible.builtin.command:
+            argv:
+              - "aws"
+              - "s3"
+              - "cp"
+              - "s3://{{ source_bucket }}/vaultwarden/{{ selected_backup }}"
+              - "{{ remote_tmp_dir.path }}/{{ selected_backup }}"
+
+        - name: "fetch encrypted archive to operator workstation for local decryption"
+          ansible.builtin.fetch:
+            src: "{{ remote_tmp_dir.path }}/{{ selected_backup }}"
+            dest: "{{ local_tmp_dir.path }}/{{ selected_backup }}"
+            flat: true
+
+        - name: "decrypt backup archive locally using offline age identity"
+          ansible.builtin.command:
+            argv:
+              - "age"
+              - "--decrypt"
+              - "-i"
+              - "{{ age_identity_path }}"
+              - "-o"
+              - "{{ local_tmp_dir.path }}/vaultwarden-decrypted.tar.gz"
+              - "{{ local_tmp_dir.path }}/{{ selected_backup }}"
+          delegate_to: "localhost"
+          become: false
+
+        - name: "upload decrypted archive to restricted remote temp dir"
+          ansible.builtin.copy:
+            src: "{{ local_tmp_dir.path }}/vaultwarden-decrypted.tar.gz"
+            dest: "{{ remote_tmp_dir.path }}/vaultwarden-decrypted.tar.gz"
+            owner: "root"
+            group: "root"
+            mode: "0600"
+
+        - name: "create extraction directory on remote host"
+          ansible.builtin.file:
+            path: "{{ remote_tmp_dir.path }}/extracted"
+            owner: "root"
+            group: "postgres"
+            mode: "0750"
+            state: "directory"
+
+        - name: "extract decrypted backup archive"
+          ansible.builtin.unarchive:
+            src: "{{ remote_tmp_dir.path }}/vaultwarden-decrypted.tar.gz"
+            dest: "{{ remote_tmp_dir.path }}/extracted"
+            remote_src: true
+
+        - name: "grant postgres read access to extracted dump file"
+          ansible.builtin.file:
+            path: "{{ remote_tmp_dir.path }}/extracted/vaultwarden.pgdump"
+            owner: "root"
+            group: "postgres"
+            mode: "0640"
+
+        - name: "stop vaultwarden container before restoring state"
+          community.docker.docker_compose_v2:
+            project_src: "/var/lib/vaultwarden"
+            state: "stopped"
+
+        - name: "restore vaultwarden postgresql database"
+          become_user: "postgres"
+          become: true
+          ansible.builtin.command:
+            argv:
+              - "pg_restore"
+              - "--clean"
+              - "--if-exists"
+              - "--no-owner"
+              - "--no-privileges"
+              - "--dbname=vaultwarden"
+              - "{{ remote_tmp_dir.path }}/extracted/vaultwarden.pgdump"
+
+        - name: "reassign restored database object ownership to vaultwarden"
+          become_user: "postgres"
+          become: true
+          ansible.builtin.command:
+            argv:
+              - "psql"
+              - "-d"
+              - "vaultwarden"
+              - "-c"
+              - "REASSIGN OWNED BY postgres TO vaultwarden;"
+
+        - name: "clear existing vaultwarden data directory"
+          ansible.builtin.file:
+            path: "/var/lib/vaultwarden/data"
+            state: "absent"
+
+        - name: "recreate vaultwarden data directory"
+          ansible.builtin.file:
+            path: "/var/lib/vaultwarden/data"
+            owner: "vaultwarden"
+            group: "vaultwarden"
+            mode: "0700"
+            state: "directory"
+
+        - name: "restore vaultwarden data directory contents"
+          ansible.builtin.shell:
+            cmd: >-
+              tar -c -f - -C "{{ remote_tmp_dir.path }}/extracted/data" .
+              | tar -x -f - -C /var/lib/vaultwarden/data
+            executable: "/bin/bash"
+
+        - name: "ensure vaultwarden data directory ownership"
+          ansible.builtin.file:
+            path: "/var/lib/vaultwarden/data"
+            owner: "vaultwarden"
+            group: "vaultwarden"
+            recurse: true
+
+        - name: "start vaultwarden container and wait for healthcheck"
+          community.docker.docker_compose_v2:
+            project_src: "/var/lib/vaultwarden"
+            state: "present"
+            wait: true
+            wait_timeout: 120
+
+        - name: "verify vaultwarden alive endpoint"
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:8012/alive"
+            status_code: 200
+
+        - name: "print restore summary"
+          ansible.builtin.debug:
+            msg: "Successfully restored Vaultwarden backup '{{ selected_backup }}' from s3://{{ source_bucket }}/vaultwarden/."
+
+      always:
+        - name: "remove remote temporary files"
+          ansible.builtin.file:
+            path: "{{ remote_tmp_dir.path }}"
+            state: "absent"
+          when: "remote_tmp_dir is defined and remote_tmp_dir.path is defined"
+
+        - name: "remove local temporary files"
+          ansible.builtin.file:
+            path: "{{ local_tmp_dir.path }}"
+            state: "absent"
+          delegate_to: "localhost"
+          become: false
+          when: "local_tmp_dir is defined and local_tmp_dir.path is defined"

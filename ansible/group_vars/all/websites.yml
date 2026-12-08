@@ -17,14 +17,6 @@ websites:
       - "webhooks.{{ canonical_hostname }}"
     state: "present"
 
-  - name: "chroma.{{ canonical_hostname }}"
-    user: "chroma"
-    authenticated: true
-    custom_config: true
-    state: "present"
-    alternative_names: []
-    oauth2_callback_url: "/api/v1/login"
-
   - name: "voeljeveilig.{{ canonical_hostname }}"
     user: "voeljeveilig"
     authenticated: true

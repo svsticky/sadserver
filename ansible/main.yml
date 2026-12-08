@@ -68,8 +68,6 @@
       tags: "public_files"
     - role: "mongoose"
       tags: "mongoose"
-    - role: "chroma"
-      tags: "chroma"
     - role: "rooster"
       tags: "rooster"
     - role: "intro_website"

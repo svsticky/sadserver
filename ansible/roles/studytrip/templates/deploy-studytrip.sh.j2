@@ -4,4 +4,4 @@
 docker image pull ghcr.io/svsticky/studytrip:latest
 docker container stop studytrip || true
 docker container rm studytrip || true
-docker run -d -p {{ studytrip_port }}:3000 --name studytrip ghcr.io/svsticky/studytrip
+docker run -d -p {{ studytrip_port }}:3000 --name studytrip --restart=unless-stopped ghcr.io/svsticky/studytrip

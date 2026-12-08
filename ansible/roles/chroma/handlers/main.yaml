@@ -1,5 +1,0 @@
----
-- name: "restart chroma"
-  ansible.builtin.service:
-    name: "chroma"
-    state: "restarted"

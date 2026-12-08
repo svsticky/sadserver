@@ -68,8 +68,6 @@
       tags: "public_files"
     - role: "mongoose"
       tags: "mongoose"
-    - role: "chroma"
-      tags: "chroma"
     - role: "rooster"
       tags: "rooster"
     - role: "intro_website"
@@ -111,3 +109,4 @@
 # - php: #474
 # - node: #467
 # - constipated-koala: #570
+# - chroma: #609

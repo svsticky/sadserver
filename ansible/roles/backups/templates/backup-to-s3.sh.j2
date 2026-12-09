@@ -10,6 +10,7 @@
 ## - the data of our websites (and also the home directories of its users)
 ## - the databases of our websites
 ## - Contentful stuff
+## - Vaultwarden (encrypted PostgreSQL dump + /var/lib/vaultwarden/data)
 ##
 ## A new backup source can be added by adding a new "elif" block in the if
 ## statement down below, and updating this block and $USAGE.
@@ -20,7 +21,7 @@
 set -eEfuo pipefail
 IFS=$'\n\t'
 
-USAGE="Usage: ${0} <admins | websites | postgres | contentful>"
+USAGE="Usage: ${0} <admins | websites | postgres | contentful | vaultwarden>"
 
 print_to_stderr() {
   echo >&2 "${1}"
@@ -119,6 +120,43 @@ case "${SOURCE}" in
             -c -f - -C /tmp contentful-export \
             | gzip -9)
           rm -r /tmp/contentful-export
+          ;;
+        vaultwarden)
+          S3PATH="${SOURCE}"
+          FILE_NAME="${FILE_TITLE}.tar.gz.age"
+
+          WORK_DIR="$(mktemp -d /tmp/vaultwarden-backup.XXXXXX)"
+          chmod 700 "${WORK_DIR}"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+
+          echo "Dumping Vaultwarden PostgreSQL database..."
+          sudo -u postgres pg_dump \
+            --format=custom \
+            --no-owner \
+            --no-privileges \
+            vaultwarden > "${WORK_DIR}/vaultwarden.pgdump"
+
+          echo "Collecting Vaultwarden data directory..."
+          mkdir -p "${WORK_DIR}/data"
+          if [[ -d /var/lib/vaultwarden/data ]]; then
+            tar -c -f - \
+              --exclude='icon_cache' \
+              --exclude='tmp' \
+              -C /var/lib/vaultwarden/data . \
+              | tar -x -f - -C "${WORK_DIR}/data"
+          fi
+
+          {
+            echo "timestamp=${BACKUP_DATE}"
+            echo "hostname={{ canonical_hostname }}"
+            echo "source=vaultwarden"
+            echo "sha256_pgdump=$(sha256sum "${WORK_DIR}/vaultwarden.pgdump" | awk '{print $1}')"
+          } > "${WORK_DIR}/manifest.txt"
+
+          echo "Compressing, encrypting with age, and uploading ${SOURCE}..."
+          upload_backup_to_s3 < <(tar -c -f - -C "${WORK_DIR}" . \
+            | gzip -9 \
+            | age -r "{{ secret_vaultwarden.backup_age_public_key }}")
           ;;
         *)
           print_to_stderr "${USAGE}"

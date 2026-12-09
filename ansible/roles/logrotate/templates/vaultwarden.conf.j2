@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+
+/var/log/vaultwarden/vaultwarden.log {
+    weekly
+    rotate 12
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    create 0640 vaultwarden adm
+}

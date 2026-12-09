@@ -217,3 +217,13 @@ secret_payload:
 
 secret_studytrip:
   aas_pre_shared_key: "{{ vault_secret_studytrip.aas_pre_shared_key }}"
+
+secret_vaultwarden:
+  postgres_password: "{{ vault_secret_vaultwarden.postgres_password }}"
+  admin_token: "{{ vault_secret_vaultwarden.admin_token }}"
+  sso_client_id: "{{ vault_secret_vaultwarden.sso_client_id }}"
+  sso_client_secret: "{{ vault_secret_vaultwarden.sso_client_secret }}"
+  smtp_username: "{{ vault_secret_vaultwarden.smtp_username }}"
+  smtp_password: "{{ vault_secret_vaultwarden.smtp_password }}"
+  backup_age_public_key: "{{ vault_secret_vaultwarden.backup_age_public_key }}"
+

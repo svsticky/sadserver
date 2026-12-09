@@ -1,0 +1,118 @@
+---
+- name: "create unprivileged system user for vaultwarden"
+  ansible.builtin.user:
+    name: "vaultwarden"
+    home: "{{ vaultwarden_config.home }}"
+    shell: "/usr/sbin/nologin"
+    password: "!"
+    system: true
+    create_home: false
+    state: "present"
+  register: "vaultwarden_user"
+
+- name: "create isolated vaultwarden directories"
+  when: not ansible_check_mode or (vaultwarden_user.uid is defined)
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+    state: "directory"
+  loop:
+    - path: "{{ vaultwarden_config.home }}"
+      owner: "vaultwarden"
+      group: "vaultwarden"
+      mode: "0700"
+    - path: "{{ vaultwarden_config.data_dir }}"
+      owner: "vaultwarden"
+      group: "vaultwarden"
+      mode: "0700"
+    - path: "{{ vaultwarden_config.log_dir }}"
+      owner: "vaultwarden"
+      group: "adm"
+      mode: "0750"
+
+- name: "ensure vaultwarden log file exists for fail2ban"
+  when: not ansible_check_mode or (vaultwarden_user.uid is defined)
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ vaultwarden_config.log_file }}"
+    owner: "vaultwarden"
+    group: "adm"
+    mode: "0640"
+    force: false
+
+- name: "set up vaultwarden postgresql database"
+  become_user: "postgres"
+  become: true
+  block:
+    - name: "ensure vaultwarden postgres role exists"
+      community.postgresql.postgresql_user:
+        name: "{{ vaultwarden_config.database_user }}"
+        password: "{{ secret_vaultwarden.postgres_password }}"
+        state: "present"
+      no_log: true
+
+    - name: "ensure vaultwarden postgres database exists"
+      community.postgresql.postgresql_db:
+        name: "{{ vaultwarden_config.database_name }}"
+        owner: "{{ vaultwarden_config.database_user }}"
+        state: "present"
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: "configure scram-sha-256 socket authentication for vaultwarden"
+      community.postgresql.postgresql_pg_hba:
+        dest: "{{ postgres.pg_hba_path }}"
+        backup: true
+        backup_file: "{{ postgres.pg_hba_path }}.old"
+        contype: "local"
+        databases: "{{ vaultwarden_config.database_name }}"
+        users: "{{ vaultwarden_config.database_user }}"
+        method: "scram-sha-256"
+      notify: "restart postgres"
+
+- name: "flush handlers so postgres accepts vaultwarden connections"
+  ansible.builtin.meta: "flush_handlers"
+
+- name: "copy vaultwarden environment file"
+  when: not ansible_check_mode or (vaultwarden_user.uid is defined)
+  ansible.builtin.template:
+    src: "vaultwarden.env.j2"
+    dest: "{{ vaultwarden_config.home }}/vaultwarden.env"
+    owner: "root"
+    group: "root"
+    mode: "0600"
+  no_log: true
+
+- name: "copy vaultwarden docker compose file"
+  when: not ansible_check_mode or (vaultwarden_user.uid is defined)
+  ansible.builtin.template:
+    src: "docker-compose.yml.j2"
+    dest: "{{ vaultwarden_config.home }}/docker-compose.yml"
+    owner: "root"
+    group: "root"
+    mode: "0640"
+
+- name: "deploy vaultwarden via docker compose"
+  when: not ansible_check_mode
+  ansible.builtin.include_tasks: "../docker/tasks/compose-up.yml"
+  vars:
+    project_source: "{{ vaultwarden_config.home }}"
+    remove_images: "all"
+
+- name: "copy nginx configuration for vaultwarden"
+  ansible.builtin.template:
+    src: "vaultwarden.conf.j2"
+    dest: "/etc/nginx/sites-available/vault.{{ canonical_hostname }}.conf"
+    owner: "root"
+    group: "root"
+    mode: "0644"
+  notify: "reload nginx"
+
+- name: "enable nginx configuration for vaultwarden"
+  ansible.builtin.file:
+    src: "/etc/nginx/sites-available/vault.{{ canonical_hostname }}.conf"
+    path: "/etc/nginx/sites-enabled/vault.{{ canonical_hostname }}.conf"
+    state: "link"
+    force: "{{ ansible_check_mode }}"
+  notify: "reload nginx"

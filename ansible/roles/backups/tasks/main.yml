@@ -13,6 +13,11 @@
     name: aws-cli
     classic: true
 
+- name: "install age for client-side backup encryption"
+  ansible.builtin.apt:
+    name: "age"
+    state: "present"
+
 - name: "ensure aws cli configuration folders are present"
   ansible.builtin.file:
     path: "{{ item.path }}/.aws"
@@ -55,19 +60,26 @@
     - "backup-contentful.timer"
     - "backup-postgres.service"
     - "backup-postgres.timer"
+    - "backup-vaultwarden.service"
+    - "backup-vaultwarden.timer"
     - "backup-websites.service"
     - "backup-websites.timer"
   notify:
     - "systemctl daemon-reload"
 
+# The units may have only just been created, so reload systemd here instead of
+# waiting for the handler. Skipped in check mode, where new units don't exist yet.
 - name: "start and enable backup timers in production"
-  ansible.builtin.service:
+  when: not ansible_check_mode
+  ansible.builtin.systemd:
     name: "{{ item }}"
     enabled: "{% if 'staging' in group_names %}false{% else %}true{% endif %}"
     state:
       "{% if 'staging' in group_names %}stopped{% else %}started{% endif %}"
+    daemon_reload: true
   loop:
     - "backup-admins.timer"
     - "backup-contentful.timer"
     - "backup-postgres.timer"
+    - "backup-vaultwarden.timer"
     - "backup-websites.timer"
